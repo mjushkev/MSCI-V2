@@ -1,0 +1,47 @@
+MSCI V2 App Information
+=======================
+
+MSCI V2 is a portable Windows desktop application for indexing and searching CAD-related part folders and related manufacturing documents.
+
+Purpose
+-------
+The app scans configured folder roots, indexes matching part folders into a local SQLite database, and provides a searchable table for quickly finding part information by customer, project, IPN, customer part number, and part number.
+
+Main Features
+-------------
+- Search and filter indexed parts from the main Parts tab.
+- Manually scan configured CAD folder roots from Settings > Data.
+- View part details, including current CAD/GD&T location and indexed related document paths.
+- Manually scan related documents for one part from the Part Details window.
+- Scan related documents for all indexed parts from Settings > Data.
+- Export the indexed database to Excel.
+- Reset the local indexed database with confirmation.
+- Configure CAD search roots, packaging instruction roots, and IPN setup folder roots.
+- Customize appearance settings such as colors, scale, and font size.
+
+Portability
+-----------
+The app is designed to run from its own folder without requiring Python or dependencies to be installed separately on the user's computer. Required Python files and third-party libraries are stored inside the project folder under the vendor directory.
+
+Data Storage
+------------
+The indexed database is stored locally in:
+
+data\msci_index.db
+
+The app configuration is stored in:
+
+config.json
+
+Installer Notes
+---------------
+When compiling the installer, include the populated database and config file if users should receive a preloaded app. For updates or reinstalls, use installer rules that do not overwrite an existing user database or config unless a clean reset is intended.
+
+Safety Notes
+------------
+MSCI V2 indexes file and folder paths only. It is intended to be read-only with respect to CAD, document, user, and system files. Scanning should not modify, delete, or move source files.
+
+Recommended Launch Method
+-------------------------
+Use Launch_MSCI.bat or the installed Start Menu/Desktop shortcut created by the installer.
+
