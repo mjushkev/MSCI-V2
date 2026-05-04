@@ -1,20 +1,23 @@
 {
   "database_relative_path": "data/msci_index.db",
-  "scan_paths": [],
+  "scan_paths": [
+    "C:/Users/mattj/Desktop/Coding/MSCI Test Path/OEM"
+  ],
   "packaging_instructions_path": "",
   "ipn_setup_folder_roots": [
     "C:/Users/mattj/Documents/ENGG2100_Design_Project"
   ],
   "app_scale": 1.15,
   "font_family": "Segoe UI",
-  "font_size": 13,
+  "font_size": 12,
+  "theme_mode": "dark",
   "theme": {
     "primary": "#c73c23",
     "accent": "#ffffff",
-    "background": "#1a1a1a",
+    "background": "#1f1f1f",
     "panel": "#2d2d2d",
     "hover": "#e85f4a"
   },
-  "window_width": 720,
+  "window_width": 1570,
   "window_height": 980
 }

@@ -26,9 +26,9 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QPushButton,
     QHeaderView,
+    QMenu,
     QSizePolicy,
     QScrollArea,
-    QSlider,
     QTabWidget,
     QTableView,
     QVBoxLayout,
@@ -80,9 +80,14 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(QIcon(str(resource_path("msci_icon.ico"))))
         self.setMinimumSize(720, 520)
         self.resize(config.window_width, config.window_height)
+        if self.config.theme_mode not in {"dark", "light"}:
+            self.config.theme_mode = "dark"
+        if self.config.theme_mode == "light":
+            self.apply_theme_mode_palette()
 
         self._build_actions()
         self._build_ui()
+        self.update_appearance_controls()
         self.apply_theme()
         self.refresh_filters()
         self.refresh_parts(autofit=True)
@@ -221,53 +226,61 @@ class MainWindow(QMainWindow):
         layout.addWidget(paths_box)
 
         appearance = QGroupBox("Appearance")
-        form = QFormLayout(appearance)
-        self.primary_color = self._color_button(self.config.theme.primary)
+        appearance_layout = QVBoxLayout(appearance)
+        appearance_label_width = 105
+        theme_row = QHBoxLayout()
+        theme_label = QLabel("App Theme")
+        theme_label.setFixedWidth(appearance_label_width)
+        theme_row.addWidget(theme_label)
+        self.dark_theme_button = QPushButton("Dark")
+        self.dark_theme_button.setCheckable(True)
+        self.dark_theme_button.clicked.connect(lambda: self.set_theme_mode("dark"))
+        self.light_theme_button = QPushButton("Light")
+        self.light_theme_button.setCheckable(True)
+        self.light_theme_button.clicked.connect(lambda: self.set_theme_mode("light"))
+        theme_row.addWidget(self.dark_theme_button)
+        theme_row.addWidget(self.light_theme_button)
+        theme_row.addStretch()
+        appearance_layout.addLayout(theme_row)
+
+        color_row = QHBoxLayout()
+        color_label = QLabel("Change Color")
+        color_label.setFixedWidth(appearance_label_width)
+        color_row.addWidget(color_label)
+        self.primary_color = self._color_button("Primary", self.config.theme.primary)
         self.primary_color.clicked.connect(lambda: self.choose_color("primary"))
-        self.bg_color = self._color_button(self.config.theme.background)
+        self.bg_color = self._color_button("Background", self.config.theme.background)
         self.bg_color.clicked.connect(lambda: self.choose_color("background"))
-        self.panel_color = self._color_button(self.config.theme.panel)
+        self.panel_color = self._color_button("Panel", self.config.theme.panel)
         self.panel_color.clicked.connect(lambda: self.choose_color("panel"))
-        self.scale_slider = QSlider(Qt.Horizontal)
-        self.scale_slider.setRange(80, 175)
-        self.scale_slider.setTickPosition(QSlider.TicksBelow)
-        self.scale_slider.setTickInterval(5)
-        self.scale_slider.setValue(int(self.config.app_scale * 100))
-        self.scale_slider.valueChanged.connect(self.on_scale_changed)
-        self.scale_value_label = QLabel(f"{int(self.config.app_scale * 100)}%")
-        reset_scale_button = QPushButton("Reset")
-        reset_scale_button.clicked.connect(self.reset_scale)
-        scale_row = QWidget()
-        scale_layout = QHBoxLayout(scale_row)
-        scale_layout.setContentsMargins(0, 0, 0, 0)
-        scale_layout.addWidget(self.scale_slider, 1)
-        scale_layout.addWidget(self.scale_value_label)
-        scale_layout.addWidget(reset_scale_button)
+        for button in (self.primary_color, self.bg_color, self.panel_color):
+            color_row.addWidget(button)
+        color_row.addStretch()
+        appearance_layout.addLayout(color_row)
+
         font_row = QWidget()
         font_layout = QHBoxLayout(font_row)
         font_layout.setContentsMargins(0, 0, 0, 0)
-        self.font_size_label = QLabel(f"{self.config.font_size} pt")
-        self.font_size_label.setMinimumWidth(self.font_size_label.fontMetrics().horizontalAdvance("0000") + 18)
-        font_up_button = QPushButton("▲")
-        font_up_button.setFixedSize(30, 26)
-        font_up_button.setToolTip("Increase font size")
-        font_up_button.clicked.connect(lambda: self.adjust_font_size(1))
-        font_down_button = QPushButton("▼")
-        font_down_button.setFixedSize(30, 26)
-        font_down_button.setToolTip("Decrease font size")
-        font_down_button.clicked.connect(lambda: self.adjust_font_size(-1))
-        font_layout.addWidget(self.font_size_label)
-        font_layout.addWidget(font_up_button)
-        font_layout.addWidget(font_down_button)
+        font_label = QLabel("Font Size")
+        font_label.setFixedWidth(appearance_label_width)
+        font_layout.addWidget(font_label)
+        self.font_size_buttons: dict[int, QPushButton] = {}
+        for size in (9, 10, 11, 12, 13, 14):
+            button = QPushButton(str(size))
+            button.setCheckable(True)
+            button.setFixedWidth(42)
+            button.clicked.connect(lambda _, point_size=size: self.set_font_size(point_size))
+            self.font_size_buttons[size] = button
+            font_layout.addWidget(button)
         font_layout.addStretch()
-        form.addRow("Primary color", self.primary_color)
-        form.addRow("Background color", self.bg_color)
-        form.addRow("Panel color", self.panel_color)
-        form.addRow("App scale", scale_row)
-        form.addRow("Font size", font_row)
+        appearance_layout.addWidget(font_row)
+
         reset_appearance_button = QPushButton("Reset Appearance")
         reset_appearance_button.clicked.connect(self.reset_appearance)
-        form.addRow("", reset_appearance_button)
+        reset_row = QHBoxLayout()
+        reset_row.addWidget(reset_appearance_button)
+        reset_row.addStretch()
+        appearance_layout.addLayout(reset_row)
         layout.addWidget(appearance)
         data_box = QGroupBox("Data")
         data_layout = QHBoxLayout(data_box)
@@ -337,17 +350,38 @@ class MainWindow(QMainWindow):
         parent.addLayout(row)
         return edit
 
-    def _color_button(self, color: str) -> QPushButton:
-        button = QPushButton(color)
-        button.setStyleSheet(f"background: {color}; color: #ffffff;")
+    def _color_button(self, label: str, color: str) -> QPushButton:
+        button = QPushButton(label)
+        button.setToolTip(color)
+        button.setMinimumWidth(120)
+        button.setProperty("colorLabel", label)
+        button.setStyleSheet(f"background: {color}; color: {self._button_text_color(color)};")
         return button
+
+    @staticmethod
+    def _button_text_color(color: str) -> str:
+        try:
+            value = color.lstrip("#")
+            red = int(value[0:2], 16)
+            green = int(value[2:4], 16)
+            blue = int(value[4:6], 16)
+        except Exception:
+            return "#ffffff"
+        return "#000000" if (red * 299 + green * 587 + blue * 114) / 1000 > 150 else "#ffffff"
 
     def apply_theme(self) -> None:
         was_maximized = self.isMaximized()
         previous_geometry = self.geometry()
-        scale = self.config.app_scale
+        self.config.app_scale = 1.15
+        scale = 1.15
         font_px = max(8, int(self.config.font_size * scale))
         theme = self.config.theme
+        border_color = "#c9c9c9" if self.config.theme_mode == "light" else "#454545"
+        disabled_background = "#dddddd" if self.config.theme_mode == "light" else "#3a3a3a"
+        disabled_text = "#7a7a7a" if self.config.theme_mode == "light" else "#8a8a8a"
+        alternate_row = "#f7f7f7" if self.config.theme_mode == "light" else "#3a3a3a"
+        grid_color = "#d0d0d0" if self.config.theme_mode == "light" else "#363636"
+        footer_text = "#6f6f6f" if self.config.theme_mode == "light" else "#b8b8b8"
         self.setStyleSheet(
             f"""
             QMainWindow, QWidget {{
@@ -373,7 +407,7 @@ class MainWindow(QMainWindow):
             QLineEdit, QComboBox, QTableView, QListWidget {{
                 background: {theme.panel};
                 color: {theme.accent};
-                border: 1px solid #454545;
+                border: 1px solid {border_color};
                 selection-background-color: {theme.primary};
             }}
             QLineEdit#largeFilter, QComboBox#largeFilter {{
@@ -391,15 +425,21 @@ class MainWindow(QMainWindow):
             QPushButton {{
                 background: {theme.panel};
                 color: {theme.accent};
-                border: 1px solid #545454;
+                border: 1px solid {border_color};
                 padding: {int(6 * scale)}px {int(10 * scale)}px;
             }}
             QPushButton:hover {{ background: {theme.hover}; color: white; }}
             QPushButton:disabled {{
-                background: #3a3a3a;
-                color: #8a8a8a;
-                border: 1px solid #4a4a4a;
+                background: {disabled_background};
+                color: {disabled_text};
+                border: 1px solid {border_color};
                 font-weight: 400;
+            }}
+            QPushButton:checked {{
+                background: {theme.primary};
+                color: white;
+                border: 1px solid {theme.hover};
+                font-weight: 600;
             }}
             QPushButton[variant="primary"] {{
                 background: {theme.primary};
@@ -409,10 +449,31 @@ class MainWindow(QMainWindow):
             }}
             QPushButton[variant="primary"]:hover {{ background: {theme.hover}; }}
             QPushButton[variant="primary"]:disabled {{
-                background: #3a3a3a;
-                color: #8a8a8a;
-                border: 1px solid #4a4a4a;
+                background: {disabled_background};
+                color: {disabled_text};
+                border: 1px solid {border_color};
                 font-weight: 400;
+            }}
+            QTabWidget::pane {{
+                border: 1px solid {border_color};
+                top: -1px;
+            }}
+            QTabBar::tab {{
+                background: {theme.panel};
+                color: {theme.accent};
+                border: 1px solid {border_color};
+                padding: 6px 14px;
+                min-width: 72px;
+            }}
+            QTabBar::tab:selected {{
+                background: {theme.primary};
+                color: white;
+                border: 1px solid {theme.hover};
+                font-weight: 600;
+            }}
+            QTabBar::tab:!selected:hover {{
+                background: {theme.hover};
+                color: white;
             }}
             QHeaderView::section {{
                 background: {theme.background};
@@ -421,8 +482,8 @@ class MainWindow(QMainWindow):
                 border: 0;
             }}
             QTableView {{
-                alternate-background-color: #242424;
-                gridline-color: #363636;
+                alternate-background-color: {alternate_row};
+                gridline-color: {grid_color};
             }}
             QTableView::item:hover {{ background: {theme.hover}; }}
             QTableView::item:selected {{
@@ -435,7 +496,7 @@ class MainWindow(QMainWindow):
             }}
             QProgressBar {{
                 background: {theme.panel};
-                border: 1px solid #454545;
+                border: 1px solid {border_color};
                 height: 10px;
             }}
             QProgressBar::chunk {{
@@ -443,15 +504,46 @@ class MainWindow(QMainWindow):
             }}
             QStatusBar {{
                 background: {theme.background};
-                color: #b8b8b8;
+                color: {footer_text};
                 min-height: 28px;
                 max-height: 30px;
                 font-size: 10pt;
             }}
             QStatusBar QLabel {{
                 background: transparent;
-                color: #b8b8b8;
+                color: {footer_text};
                 font-size: 10pt;
+            }}
+            QScrollBar:horizontal {{
+                background: {theme.panel};
+                height: 17px;
+                margin: 0;
+                border: 1px solid {border_color};
+            }}
+            QScrollBar:vertical {{
+                background: {theme.panel};
+                width: 17px;
+                margin: 0;
+                border: 1px solid {border_color};
+            }}
+            QScrollBar::handle:horizontal, QScrollBar::handle:vertical {{
+                background: {theme.primary};
+                border-radius: 5px;
+                min-width: 36px;
+                min-height: 36px;
+            }}
+            QScrollBar::handle:horizontal:hover, QScrollBar::handle:vertical:hover {{
+                background: {theme.hover};
+            }}
+            QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{
+                width: 0;
+                height: 0;
+                border: 0;
+            }}
+            QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal,
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+                background: transparent;
             }}
             QLabel#footerCredit {{
                 color: #8a8a8a;
@@ -841,37 +933,66 @@ class MainWindow(QMainWindow):
         self.config.save()
         self.apply_theme()
 
+    def on_theme_mode_changed(self, checked: bool) -> None:
+        self.set_theme_mode("light" if checked else "dark")
+
+    def set_theme_mode(self, mode: str) -> None:
+        self.config.theme_mode = "light" if mode == "light" else "dark"
+        self.apply_theme_mode_palette()
+        self.update_appearance_controls()
+        self.config.save()
+        self.apply_theme()
+
+    def apply_theme_mode_palette(self) -> None:
+        self.config.theme.primary = "#c73c23"
+        self.config.theme.hover = "#e85f4a"
+        if self.config.theme_mode == "light":
+            self.config.theme.background = "#ffffff"
+            self.config.theme.panel = "#f1f1f1"
+            self.config.theme.accent = "#000000"
+        else:
+            self.config.theme.background = "#1f1f1f"
+            self.config.theme.panel = "#2d2d2d"
+            self.config.theme.accent = "#ffffff"
+
     def update_appearance_controls(self) -> None:
-        self.primary_color.setText(self.config.theme.primary)
-        self.primary_color.setStyleSheet(f"background: {self.config.theme.primary}; color: #ffffff;")
-        self.bg_color.setText(self.config.theme.background)
-        self.bg_color.setStyleSheet(f"background: {self.config.theme.background}; color: #ffffff;")
-        self.panel_color.setText(self.config.theme.panel)
-        self.panel_color.setStyleSheet(f"background: {self.config.theme.panel}; color: #ffffff;")
-        if hasattr(self, "scale_value_label"):
-            self.scale_value_label.setText(f"{int(self.config.app_scale * 100)}%")
-        if hasattr(self, "font_size_label"):
-            self.font_size_label.setText(f"{self.config.font_size} pt")
+        color_controls = [
+            (self.primary_color, "primary", "Primary"),
+            (self.bg_color, "background", "Background"),
+            (self.panel_color, "panel", "Panel"),
+        ]
+        for button, target, label in color_controls:
+            color = getattr(self.config.theme, target)
+            button.setText(label)
+            button.setToolTip(color)
+            button.setStyleSheet(f"background: {color}; color: {self._button_text_color(color)};")
+        if hasattr(self, "dark_theme_button") and hasattr(self, "light_theme_button"):
+            self.dark_theme_button.blockSignals(True)
+            self.light_theme_button.blockSignals(True)
+            self.dark_theme_button.setChecked(self.config.theme_mode == "dark")
+            self.light_theme_button.setChecked(self.config.theme_mode == "light")
+            self.dark_theme_button.blockSignals(False)
+            self.light_theme_button.blockSignals(False)
+        if hasattr(self, "font_size_buttons"):
+            for size, button in self.font_size_buttons.items():
+                button.setChecked(size == self.config.font_size)
 
     def on_scale_changed(self, value: int) -> None:
-        self.config.app_scale = value / 100
-        if hasattr(self, "scale_value_label"):
-            self.scale_value_label.setText(f"{value}%")
+        self.config.app_scale = 1.15
         self.config.save()
         self.apply_theme()
 
     def reset_scale(self) -> None:
-        self.scale_slider.setValue(115)
+        self.config.app_scale = 1.15
+        self.config.save()
+        self.apply_theme()
 
     def reset_appearance(self) -> None:
+        self.config.theme_mode = "dark"
         self.config.theme = type(self.config.theme)()
         self.config.app_scale = 1.15
         self.config.font_family = "Segoe UI"
         self.config.font_size = 12
-        if hasattr(self, "scale_slider"):
-            self.scale_slider.blockSignals(True)
-            self.scale_slider.setValue(115)
-            self.scale_slider.blockSignals(False)
         self.update_appearance_controls()
         self.config.save()
         self.apply_theme()
@@ -880,10 +1001,9 @@ class MainWindow(QMainWindow):
         self.set_font_size(self.config.font_size + delta)
 
     def set_font_size(self, value: int) -> None:
-        value = max(8, min(18, value))
+        value = max(9, min(14, value))
         self.config.font_size = value
-        if hasattr(self, "font_size_label"):
-            self.font_size_label.setText(f"{value} pt")
+        self.update_appearance_controls()
         self.config.save()
         self.apply_theme()
 
@@ -1131,7 +1251,10 @@ class PartDetailsDialog(QDialog):
         holder = QWidget()
         layout = QHBoxLayout(holder)
         layout.setContentsMargins(0, 0, 0, 0)
-        button_holder = self._path_button(button_label, self.part.get(key))
+        if key == "folder_path":
+            button_holder = self._cad_folder_widget(self.part.get(key), button_label)
+        else:
+            button_holder = self._path_button(button_label, self.part.get(key))
         edit = QLineEdit(str(self.part.get(key) or ""))
         browse = QPushButton("Browse")
         browse.clicked.connect(lambda: self._browse_path(edit))
@@ -1149,6 +1272,62 @@ class PartDetailsDialog(QDialog):
         path = QFileDialog.getExistingDirectory(self, "Choose part folder", edit.text())
         if path:
             edit.setText(path)
+
+    def _cad_folder_widget(self, path: str | None, button_label: str) -> QWidget:
+        row = QWidget()
+        layout = QHBoxLayout(row)
+        layout.setContentsMargins(0, 0, 0, 0)
+
+        open_button = QPushButton(button_label if path else "Not Found")
+        open_button.setEnabled(bool(path))
+        if path:
+            open_button.clicked.connect(lambda _, p=path: open_local_path(p))
+            open_button.setToolTip(path)
+        layout.addWidget(open_button)
+
+        files_button = QPushButton("CAD/GD&&T Files")
+        files_button.setEnabled(bool(path and Path(path).is_dir()))
+        menu = QMenu(files_button)
+        files_button.setMenu(menu)
+        if path:
+            menu.aboutToShow.connect(lambda p=path, m=menu: self._populate_cad_file_menu(m, p))
+        layout.addWidget(files_button)
+        layout.addStretch()
+        return row
+
+    def _populate_cad_file_menu(self, menu: QMenu, folder_path: str) -> None:
+        menu.clear()
+        root = Path(folder_path)
+        if not root.is_dir():
+            menu.addAction("Folder not found").setEnabled(False)
+            return
+
+        grouped_files: dict[str, list[Path]] = {}
+        try:
+            for file_path in root.rglob("*"):
+                if not file_path.is_file():
+                    continue
+                try:
+                    relative_parent = file_path.parent.relative_to(root)
+                except ValueError:
+                    relative_parent = Path()
+                group_name = "Current Folder" if str(relative_parent) == "." else str(relative_parent)
+                grouped_files.setdefault(group_name, []).append(file_path)
+        except OSError as exc:
+            menu.addAction(f"Unable to read folder: {exc}").setEnabled(False)
+            return
+
+        if not grouped_files:
+            menu.addAction("No files found").setEnabled(False)
+            return
+
+        for group_name in sorted(grouped_files, key=lambda value: (value != "Current Folder", value.lower())):
+            group_menu = menu.addMenu(group_name)
+            for file_path in sorted(grouped_files[group_name], key=lambda value: value.name.lower()):
+                action = QAction(file_path.name, group_menu)
+                action.setToolTip(str(file_path))
+                action.triggered.connect(lambda _, p=str(file_path): open_local_path(p))
+                group_menu.addAction(action)
 
     def toggle_edit_mode(self) -> None:
         if not self.edit_mode:

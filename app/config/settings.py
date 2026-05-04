@@ -15,7 +15,7 @@ CONFIG_PATH = app_path("config.json")
 class Theme:
     primary: str = "#c73c23"
     accent: str = "#ffffff"
-    background: str = "#1a1a1a"
+    background: str = "#1f1f1f"
     panel: str = "#2d2d2d"
     hover: str = "#e85f4a"
 
@@ -29,6 +29,7 @@ class AppConfig:
     app_scale: float = 1.15
     font_family: str = "Segoe UI"
     font_size: int = 12
+    theme_mode: str = "dark"
     theme: Theme = field(default_factory=Theme)
     window_width: int = 1280
     window_height: int = 820

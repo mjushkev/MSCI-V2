@@ -40,8 +40,6 @@ class PartTableModel(QAbstractTableModel):
             return value or ""
         if role == Qt.ToolTipRole and key.endswith("path"):
             return value or ""
-        if role == Qt.BackgroundRole and index.row() % 2:
-            return QBrush(QColor("#242424"))
         if role == Qt.ForegroundRole and key.endswith("path") and value:
             return QBrush(QColor("#d9d9d9"))
         if role == Qt.UserRole:
