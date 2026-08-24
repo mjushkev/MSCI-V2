@@ -1,0 +1,24 @@
+{
+  "database_relative_path": "data/msci_index.db",
+  "scan_paths": [
+    "X:/Engineering/CAD"
+  ],
+  "packaging_instructions_path": "X:/Engineering/Packaging Instructions",
+  "ipn_setup_folder_roots": [
+    "X:/Engineering/IPN Setup"
+  ],
+  "workbook_path": "X:/Engineering/Workbooks",
+  "app_scale": 1.15,
+  "font_family": "Segoe UI",
+  "font_size": 12,
+  "theme_mode": "dark",
+  "theme": {
+    "primary": "#c73c23",
+    "accent": "#ffffff",
+    "background": "#1f1f1f",
+    "panel": "#2d2d2d",
+    "hover": "#e85f4a"
+  },
+  "window_width": 1570,
+  "window_height": 980
+}

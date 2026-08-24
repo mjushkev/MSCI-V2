@@ -9,11 +9,15 @@ from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import QLabel
 
 
-def open_local_path(path: str) -> None:
+def open_local_path(path: str) -> bool:
     if path.startswith("file:"):
         path = QUrl(path).toLocalFile()
-    if path and Path(path).exists():
-        QDesktopServices.openUrl(QUrl.fromLocalFile(path))
+    try:
+        if path and Path(path).exists():
+            return bool(QDesktopServices.openUrl(QUrl.fromLocalFile(path)))
+    except OSError:
+        return False
+    return False
 
 
 class PathLink(QLabel):

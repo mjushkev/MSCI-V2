@@ -63,6 +63,9 @@ class Worker(QObject):
 
 
 class MainWindow(QMainWindow):
+    scan_state_changed = Signal(bool)
+    database_updated = Signal(object)
+
     def __init__(self, config: AppConfig, database: DatabaseManager):
         super().__init__()
         self.config = config
@@ -71,6 +74,8 @@ class MainWindow(QMainWindow):
         self.model = PartTableModel()
         self.background_threads: list[QThread] = []
         self.background_workers: list[Worker] = []
+        self.scan_running = False
+        self.scan_cancel_requested = False
         self.search_timer = QTimer(self)
         self.search_timer.setSingleShot(True)
         self.search_timer.setInterval(225)
@@ -97,6 +102,7 @@ class MainWindow(QMainWindow):
 
     def _build_ui(self) -> None:
         tabs = QTabWidget()
+        self.tabs = tabs
         tabs.addTab(self._build_parts_tab(), "Parts")
         tabs.addTab(self._build_settings_tab(), "Settings")
         self.setCentralWidget(tabs)
@@ -105,12 +111,7 @@ class MainWindow(QMainWindow):
         self.statusBar().setSizeGripEnabled(False)
         self.scan_progress_label = QLabel("Ready")
         self.scan_progress_label.setObjectName("footerStatus")
-        self.scan_progress = QProgressBar()
-        self.scan_progress.setFixedWidth(240)
-        self.scan_progress.setTextVisible(False)
-        self.scan_progress.setVisible(False)
         self.statusBar().addWidget(self.scan_progress_label)
-        self.statusBar().addWidget(self.scan_progress)
         self.credit_label = QLabel("MSCI V2 - Created by mjushkev")
         self.credit_label.setObjectName("footerCredit")
         self.credit_label.setStyleSheet("color: #8a8a8a;")
@@ -128,7 +129,36 @@ class MainWindow(QMainWindow):
         logo.setFixedSize(260, 72)
         header.addWidget(logo)
         header.addStretch()
+        self.update_database_button = QPushButton("Update Database")
+        self.update_database_button.setProperty("variant", "primary")
+        self.update_database_button.clicked.connect(self.update_database)
+        self.parts_export_button = QPushButton("Export to Excel")
+        self.parts_export_button.clicked.connect(self.export_database)
+        header.addWidget(self.update_database_button, 0, Qt.AlignTop)
+        header.addWidget(self.parts_export_button, 0, Qt.AlignTop)
         layout.addLayout(header)
+
+        self.scan_panel = QGroupBox("Database Update")
+        scan_panel_layout = QVBoxLayout(self.scan_panel)
+        scan_phase_row = QHBoxLayout()
+        self.scan_phase_label = QLabel("Ready")
+        self.scan_phase_label.setObjectName("scanPhase")
+        self.scan_cancel_button = QPushButton("Cancel")
+        self.scan_cancel_button.clicked.connect(self.cancel_scan)
+        scan_phase_row.addWidget(self.scan_phase_label, 1)
+        scan_phase_row.addWidget(self.scan_cancel_button)
+        self.overall_scan_progress = QProgressBar()
+        self.overall_scan_progress.setRange(0, 100)
+        self.overall_scan_progress.setValue(0)
+        self.overall_scan_progress.setTextVisible(True)
+        self.scan_item_label = QLabel("")
+        self.scan_item_label.setWordWrap(True)
+        self.scan_item_label.setObjectName("scanItem")
+        scan_panel_layout.addLayout(scan_phase_row)
+        scan_panel_layout.addWidget(self.overall_scan_progress)
+        scan_panel_layout.addWidget(self.scan_item_label)
+        self.scan_panel.setVisible(False)
+        layout.addWidget(self.scan_panel)
 
         filters = QGroupBox("Search & Filter")
         filter_layout = QFormLayout(filters)
@@ -223,6 +253,7 @@ class MainWindow(QMainWindow):
         self.scan_paths_list = self._multi_path_group(paths_layout, "CAD search roots", self.config.scan_paths)
         self.packaging_path = self._path_row(paths_layout, "Packaging instructions root", self.config.packaging_instructions_path)
         self.ipn_folder_roots_list = self._multi_path_group(paths_layout, "IPN setup folder roots", self.config.ipn_setup_folder_roots)
+        self.workbook_path = self._path_row(paths_layout, "Workbook Path", self.config.workbook_path)
         layout.addWidget(paths_box)
 
         appearance = QGroupBox("Appearance")
@@ -284,21 +315,10 @@ class MainWindow(QMainWindow):
         layout.addWidget(appearance)
         data_box = QGroupBox("Data")
         data_layout = QHBoxLayout(data_box)
-        scan_button = QPushButton("Scan Configured Folders")
-        scan_button.setProperty("variant", "primary")
-        scan_button.clicked.connect(self.scan_now)
         reset_db_button = QPushButton("Reset Database")
         reset_db_button.setProperty("variant", "primary")
         reset_db_button.clicked.connect(self.reset_database)
-        export_button = QPushButton("Export to Excel")
-        export_button.clicked.connect(self.export_database)
-        scan_docs_button = QPushButton("Scan All Related Documents")
-        scan_docs_button.setProperty("variant", "primary")
-        scan_docs_button.clicked.connect(self.scan_all_documents)
-        data_layout.addWidget(scan_button)
-        data_layout.addWidget(scan_docs_button)
         data_layout.addWidget(reset_db_button)
-        data_layout.addWidget(export_button)
         data_layout.addStretch()
         layout.addWidget(data_box)
         layout.addStretch()
@@ -692,7 +712,7 @@ class MainWindow(QMainWindow):
     def open_path_cell(self, index) -> None:
         if self.model.columns[index.column()][0] == "folder_path":
             part = index.data(Qt.UserRole)
-            open_local_path(part.get("folder_path", ""))
+            self.open_path_or_offer_update(part.get("folder_path", ""))
 
     def open_selected_or_details(self, index) -> None:
         if self.model.columns[index.column()][0] == "folder_path":
@@ -729,6 +749,9 @@ class MainWindow(QMainWindow):
             self.refresh_parts()
 
     def export_database(self) -> None:
+        if self.scan_running:
+            QMessageBox.information(self, "Update in Progress", "Wait for the database update to finish before exporting.")
+            return
         filepath, _ = QFileDialog.getSaveFileName(self, "Export database to Excel", "", "Excel files (*.xlsx)")
         if not filepath:
             return
@@ -738,32 +761,43 @@ class MainWindow(QMainWindow):
             project=self.project_combo.currentText(),
             limit=-1,
         )
-        export_parts_to_excel(filepath, parts)
+        try:
+            export_parts_to_excel(filepath, parts)
+        except Exception as exc:
+            logging.exception("Database export failed")
+            QMessageBox.critical(self, "Export Failed", f"The database could not be exported:\n\n{exc}")
+            return
         QMessageBox.information(self, "Export Complete", f"Database exported to:\n{filepath}")
 
-    def scan_now(self) -> None:
+    def update_database(self) -> bool:
         self.save_settings_from_ui()
         if not self.config.scan_paths:
             QMessageBox.information(self, "No CAD Search Roots", "Add at least one CAD search root in Settings first.")
-            return
-        self.run_worker(
-            lambda progress: self.indexing.scan_cad_roots(progress_callback=self._progress_adapter(progress)),
-            lambda result: self.on_scan_finished(result, True),
+            return False
+        return self.run_worker(
+            lambda progress: self.indexing.scan_all(
+                progress_callback=self._progress_adapter(progress),
+                should_cancel=lambda: self.scan_cancel_requested,
+            ),
+            lambda result: self.on_database_update_finished(result, True),
             visible=True,
-            label="Scanning CAD folders...",
+            label="Scanning configured folders",
         )
 
-    def scan_all_documents(self) -> None:
-        self.save_settings_from_ui()
-        if not self.db.search_parts(limit=1):
-            QMessageBox.information(self, "No Parts", "Scan configured folders before scanning related documents.")
-            return
-        self.run_worker(
-            lambda progress: self.indexing.update_document_links(progress_callback=self._progress_adapter(progress)),
-            lambda result: self.on_document_scan_finished(result, True),
-            visible=True,
-            label="Scanning related documents...",
+    def open_path_or_offer_update(self, path: str | None, parent: QWidget | None = None) -> bool:
+        target = parent or self
+        if path and open_local_path(path):
+            return True
+        answer = QMessageBox.question(
+            target,
+            "Path Unavailable",
+            "Path Unavailable. Would you like to update the database?",
+            QMessageBox.Yes | QMessageBox.No,
+            QMessageBox.Yes,
         )
+        if answer == QMessageBox.Yes:
+            self.update_database()
+        return False
 
     @staticmethod
     def _progress_adapter(progress: Callable[[object], None]) -> Callable[..., None]:
@@ -775,13 +809,31 @@ class MainWindow(QMainWindow):
         done: Callable[[Any], None],
         visible: bool,
         label: str = "Scanning...",
-    ) -> None:
+    ) -> bool:
+        if self.scan_running:
+            QMessageBox.information(self, "Scan Already Running", "A database or document scan is already in progress.")
+            return False
+
+        self.scan_running = True
+        self.scan_cancel_requested = False
+        self.scan_state_changed.emit(True)
+        self.update_database_button.setEnabled(False)
+        self.parts_export_button.setEnabled(False)
+        self.tabs.setTabEnabled(1, False)
+        self.scan_panel.setVisible(True)
+        self.scan_cancel_button.setVisible(True)
+        self.scan_cancel_button.setEnabled(True)
+        self.scan_cancel_button.setText("Cancel")
+        self.scan_phase_label.setText(label)
+        self.scan_item_label.setText("Preparing scan...")
+        self.overall_scan_progress.setRange(0, 100)
+        self.overall_scan_progress.setValue(0)
         thread = QThread(self)
         worker = Worker(job)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
         worker.progress.connect(self.on_scan_progress)
-        worker.finished.connect(done)
+        worker.finished.connect(lambda result, callback=done: self._worker_finished(result, callback))
         worker.failed.connect(self.on_scan_failed)
         worker.finished.connect(thread.quit)
         worker.failed.connect(thread.quit)
@@ -792,25 +844,59 @@ class MainWindow(QMainWindow):
         thread.finished.connect(lambda: self.background_workers.remove(worker) if worker in self.background_workers else None)
         self.background_threads.append(thread)
         self.background_workers.append(worker)
-        self.scan_progress.setRange(0, 0)
-        self.scan_progress.setVisible(True)
         self.set_footer_message(label)
         self.scan_progress_label.show()
-        self.scan_progress.show()
         self.statusBar().repaint()
         QApplication.processEvents()
         thread.start()
+        return True
+
+    def _worker_finished(self, result: Any, done: Callable[[Any], None]) -> None:
+        try:
+            done(result)
+        finally:
+            self._finish_scan_session()
+
+    def _finish_scan_session(self) -> None:
+        self.scan_running = False
+        self.scan_cancel_requested = False
+        self.scan_cancel_button.setVisible(False)
+        self.update_database_button.setEnabled(True)
+        self.parts_export_button.setEnabled(True)
+        self.tabs.setTabEnabled(1, True)
+        self.scan_state_changed.emit(False)
+
+    def cancel_scan(self) -> None:
+        if not self.scan_running or self.scan_cancel_requested:
+            return
+        self.scan_cancel_requested = True
+        self.scan_cancel_button.setEnabled(False)
+        self.scan_cancel_button.setText("Cancelling...")
+        self.scan_phase_label.setText("Cancelling database update")
+        self.scan_item_label.setText("Waiting for the current filesystem operation to stop safely...")
+        self.set_footer_message("Cancelling scan...")
 
     def on_scan_progress(self, payload: object) -> None:
         if isinstance(payload, dict):
             phase = str(payload.get("phase") or "Scanning")
+            phase_index = payload.get("phase_index")
+            phase_count = payload.get("phase_count")
             current = payload.get("current")
             total = payload.get("total")
-            updated = payload.get("updated")
+            overall = payload.get("overall")
+            item = str(payload.get("item") or "")
+            status = str(payload.get("status") or "")
+            prefix = f"Phase {phase_index}/{phase_count} — " if phase_index and phase_count else ""
+            self.scan_phase_label.setText(f"{prefix}{phase}")
+            detail_parts = [value for value in (status, item) if value]
             if current is not None and total:
-                self.set_footer_message(f"{phase}... {current}/{total}, updated {updated or 0}")
-            else:
-                self.set_footer_message(f"{phase}...")
+                detail_parts.insert(0, f"{current}/{total}")
+            self.scan_item_label.setText(" — ".join(detail_parts) or "Working...")
+            if overall is not None:
+                self.overall_scan_progress.setValue(max(0, min(100, int(overall))))
+            elif current is not None and total:
+                self.overall_scan_progress.setValue(int((int(current) / max(int(total), 1)) * 100))
+            self.set_footer_message(f"{phase}: {status or item or 'working'}")
             return
         try:
             found, added, updated = payload
@@ -819,28 +905,49 @@ class MainWindow(QMainWindow):
             self.set_footer_message("Scanning...")
 
     def on_scan_failed(self, message: str) -> None:
-        self.scan_progress.setVisible(False)
+        self.scan_phase_label.setText("Database update failed")
+        self.scan_item_label.setText(message)
+        self.scan_cancel_button.setVisible(False)
         self.set_footer_message(f"Scan failed: {message}")
+        QMessageBox.critical(self, "Database Update Failed", f"The update could not be completed:\n\n{message}")
+        self._finish_scan_session()
 
-    def on_scan_finished(self, result: Any, show_message: bool = False) -> None:
+    def on_database_update_finished(self, result: Any, show_message: bool = False) -> None:
         self.refresh_filters()
         self.refresh_parts(autofit=True)
-        self.scan_progress.setVisible(False)
-        if isinstance(result, dict) and result.get("errors"):
-            self.set_footer_message(f"Scan finished with {len(result['errors'])} errors")
+        self.database_updated.emit(result)
+        if isinstance(result, dict) and result.get("cancelled"):
+            self.scan_phase_label.setText("Database update cancelled")
+            self.scan_item_label.setText("Completed work was retained; remaining phases were not started.")
+            self.set_footer_message("Database update cancelled")
+        elif isinstance(result, dict) and (
+            result.get("errors") or result.get("inaccessible_dirs") or result.get("prune_skipped")
+        ):
+            self.overall_scan_progress.setValue(100)
+            self.scan_phase_label.setText("Database update completed with warnings")
+            self.scan_item_label.setText("Some locations were inaccessible. Existing links were preserved where the scan was incomplete.")
+            self.set_footer_message(f"Database update finished with {len(result.get('errors', []))} errors")
         else:
+            self.overall_scan_progress.setValue(100)
+            self.scan_phase_label.setText("Database update complete")
+            self.scan_item_label.setText("Configured folders and related documents are up to date.")
             self.set_footer_message("Database update complete")
         if show_message:
             if not isinstance(result, dict):
-                QMessageBox.information(self, "Scan Complete", "Scan finished.")
+                QMessageBox.information(self, "Database Update Complete", "Database update finished.")
                 return
             message = (
                 f"CAD parts found: {result.get('cad_parts_found', 0)}\n"
                 f"New parts added: {result.get('cad_parts_added', 0)}\n"
                 f"Existing parts updated: {result.get('cad_parts_updated', 0)}\n"
                 f"Parts removed from index: {result.get('cad_parts_deleted', 0)}\n"
-                f"Inaccessible folders skipped: {result.get('inaccessible_dirs', 0)}"
+                f"Inaccessible folders skipped: {result.get('inaccessible_dirs', 0)}\n"
+                f"Related-document parts scanned: {result.get('doc_parts_scanned', 0)}\n"
+                f"Related-document records updated: {result.get('doc_parts_updated', 0)}"
             )
+            if result.get("cancelled"):
+                QMessageBox.information(self, "Database Update Cancelled", message)
+                return
             if result.get("cad_parts_found", 0) == 0 and not result.get("errors"):
                 message += (
                     "\n\nNo CAD parts were found. The scanner expects the prototype folder structure: "
@@ -851,30 +958,9 @@ class MainWindow(QMainWindow):
                 message += "\n\nIndex cleanup was skipped because one or more network folders could not be scanned."
             if result.get("errors"):
                 message += "\n\nErrors:\n" + "\n".join(str(error) for error in result["errors"][:5])
-                QMessageBox.warning(self, "Scan Complete with Errors", message)
+                QMessageBox.warning(self, "Database Update Complete with Warnings", message)
             else:
-                QMessageBox.information(self, "Scan Complete", message)
-
-    def on_document_scan_finished(self, result: Any, show_message: bool = False) -> None:
-        self.refresh_parts()
-        self.scan_progress.setVisible(False)
-        if isinstance(result, dict) and result.get("errors"):
-            self.set_footer_message(f"Document scan finished with {len(result['errors'])} errors")
-        else:
-            self.set_footer_message("Related document index updated")
-        if show_message:
-            if not isinstance(result, dict):
-                QMessageBox.information(self, "Document Scan Complete", "Related document scan finished.")
-                return
-            message = (
-                f"Parts scanned: {result.get('scanned', 0)}\n"
-                f"Parts updated: {result.get('updated', 0)}"
-            )
-            if result.get("errors"):
-                message += "\n\nErrors:\n" + "\n".join(str(error) for error in result["errors"][:5])
-                QMessageBox.warning(self, "Document Scan Complete with Errors", message)
-            else:
-                QMessageBox.information(self, "Document Scan Complete", message)
+                QMessageBox.information(self, "Database Update Complete", message)
 
     def browse_directory(self, edit: QLineEdit) -> None:
         path = QFileDialog.getExistingDirectory(self, "Choose directory", edit.text())
@@ -904,9 +990,13 @@ class MainWindow(QMainWindow):
         self.config.scan_paths = self._list_values(self.scan_paths_list)
         self.config.packaging_instructions_path = self.packaging_path.text().strip()
         self.config.ipn_setup_folder_roots = self._list_values(self.ipn_folder_roots_list)
+        self.config.workbook_path = self.workbook_path.text().strip()
         self.config.save()
 
     def reset_database(self) -> None:
+        if self.scan_running:
+            QMessageBox.information(self, "Update in Progress", "Wait for the current scan to finish before resetting the database.")
+            return
         answer = QMessageBox.warning(
             self,
             "Reset Database",
@@ -1012,6 +1102,15 @@ class MainWindow(QMainWindow):
         return [line.strip() for line in text.splitlines() if line.strip()]
 
     def closeEvent(self, event) -> None:
+        if self.scan_running:
+            self.cancel_scan()
+            QMessageBox.information(
+                self,
+                "Scan Still Running",
+                "The scan is being cancelled safely. Close the application after cancellation completes.",
+            )
+            event.ignore()
+            return
         if not self.isMaximized() and not self.isFullScreen():
             self.config.window_width = self.width()
             self.config.window_height = self.height()
@@ -1032,10 +1131,12 @@ class PartDetailsDialog(QDialog):
         self.document_scan_running = False
         self.document_scan_cancelled = False
         self.edit_mode = False
+        self._positioned_for_screen = False
         self.setWindowTitle(f"Part Details - {part.get('part_number', '')}")
-        self.resize(980, 640)
         layout = QVBoxLayout(self)
 
+        content = QWidget()
+        content_layout = QVBoxLayout(content)
         info_box = QGroupBox("Part Information")
         form = QFormLayout(info_box)
         form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
@@ -1049,7 +1150,7 @@ class PartDetailsDialog(QDialog):
             row = self._editable_value(key)
             form.addRow(label, row)
         form.addRow("Current CAD/GD&&T:", self._editable_path("folder_path", "Open Current CAD/GD&&T"))
-        layout.addWidget(info_box)
+        content_layout.addWidget(info_box)
 
         docs = QGroupBox("Document Links")
         self.docs_layout = QVBoxLayout(docs)
@@ -1057,6 +1158,11 @@ class PartDetailsDialog(QDialog):
         self.pi_box = QGroupBox("Packaging Instructions")
         self.pi_layout = QVBoxLayout(self.pi_box)
         self.docs_layout.addWidget(self.pi_box)
+
+        self.workbook_box = QGroupBox("Workbook")
+        self.workbook_form = QFormLayout(self.workbook_box)
+        self.workbook_form.setLabelAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.docs_layout.addWidget(self.workbook_box)
 
         self.process_box = QGroupBox("Process Documents")
         self.process_form = QFormLayout(self.process_box)
@@ -1070,7 +1176,16 @@ class PartDetailsDialog(QDialog):
 
         self.refresh_document_sections()
 
-        layout.addWidget(docs)
+        content_layout.addWidget(docs)
+        content_layout.addStretch()
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setVerticalScrollBarPolicy(Qt.ScrollBarAsNeeded)
+        scroll.setWidget(content)
+        layout.addWidget(scroll, 1)
 
         buttons = QDialogButtonBox(QDialogButtonBox.Close)
         self.edit_button = QPushButton("Edit Part")
@@ -1079,10 +1194,48 @@ class PartDetailsDialog(QDialog):
         buttons.addButton(self.edit_button, QDialogButtonBox.ActionRole)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        self.parent_window.database_updated.connect(self.on_database_updated)
+        self.fit_to_available_screen()
+        QTimer.singleShot(0, self.fit_to_available_screen)
+
+    def fit_to_available_screen(self) -> None:
+        screen = self.parent_window.screen() or QApplication.screenAt(QCursor.pos()) or QApplication.primaryScreen()
+        if not screen:
+            return
+
+        available = screen.availableGeometry()
+        frame_extra_width = max(0, self.frameGeometry().width() - self.width())
+        frame_extra_height = max(0, self.frameGeometry().height() - self.height())
+        max_width = max(360, available.width() - 50 - frame_extra_width)
+        max_height = max(320, available.height() - 70 - frame_extra_height)
+        max_width = min(max_width, available.width())
+        max_height = min(max_height, available.height())
+        min_width = min(640, max_width)
+        min_height = min(420, max_height)
+        width = min(980, max(min_width, int(available.width() * 0.78)), max_width)
+        height = min(720, max(min_height, int(available.height() * 0.78)), max_height)
+
+        self.setMinimumSize(min_width, min_height)
+        self.resize(width, height)
+
+        frame = self.frameGeometry()
+        frame.moveCenter(available.center())
+        frame_x = available.left() if frame.width() >= available.width() else min(max(frame.x(), available.left()), available.right() - frame.width() + 1)
+        frame_y = available.top() if frame.height() >= available.height() else min(max(frame.y(), available.top()), available.bottom() - frame.height() + 1)
+        client_x = frame_x + (self.geometry().x() - self.frameGeometry().x())
+        client_y = frame_y + (self.geometry().y() - self.frameGeometry().y())
+        self.move(client_x, client_y)
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        if not self._positioned_for_screen:
+            self._positioned_for_screen = True
+            self.fit_to_available_screen()
 
     def refresh_document_sections(self) -> None:
         self.document_scan_buttons.clear()
         self._populate_packaging_section()
+        self._populate_workbook_section()
         self._populate_process_section()
         self._populate_ipn_setup_section()
 
@@ -1145,6 +1298,24 @@ class PartDetailsDialog(QDialog):
         self.process_form.addRow("PFMEA:", self._path_button("Open PFMEA", self.part.get("pfmea_path")))
         self.process_form.addRow("Process Flow:", self._path_button("Open Process Flow", self.part.get("flow_path")))
         self.process_form.addRow(self._document_scan_button("Scan for Process Documents", "process"))
+        self.process_box.setVisible(not self._workbook_is_available())
+
+    def _populate_workbook_section(self) -> None:
+        self._clear_form(self.workbook_form)
+        workbook_path = self.part.get("workbook_path")
+        self.workbook_box.setVisible(bool(workbook_path))
+        if workbook_path:
+            label = "Open Workbook" if self._workbook_is_available() else "Workbook Unavailable"
+            self.workbook_form.addRow("Workbook:", self._path_button(label, workbook_path))
+
+    def _workbook_is_available(self) -> bool:
+        workbook_path = self.part.get("workbook_path")
+        if not workbook_path:
+            return False
+        try:
+            return Path(str(workbook_path)).is_file()
+        except OSError:
+            return False
 
     def _populate_ipn_setup_section(self) -> None:
         self._clear_form(self.ipn_form)
@@ -1175,22 +1346,29 @@ class PartDetailsDialog(QDialog):
         self.document_scan_cancelled = False
         self.set_document_scan_buttons_stopping(True)
 
-        self.parent_window.run_worker(
+        started = self.parent_window.run_worker(
             lambda progress: self.parent_window.indexing.update_document_links_for_part(
                 self.part["id"],
                 {document_type},
                 progress_callback=self.parent_window._progress_adapter(progress),
-                should_cancel=lambda: self.document_scan_cancelled,
+                should_cancel=lambda: (
+                    self.document_scan_cancelled or self.parent_window.scan_cancel_requested
+                ),
             ),
             lambda result, doc_type=document_type: self.on_document_scan_finished(result, doc_type),
             visible=True,
             label=f"Scanning {labels.get(document_type, 'documents')}...",
         )
+        if not started:
+            self.document_scan_running = False
+            self.document_scan_cancelled = False
+            self.set_document_scan_buttons_stopping(False)
 
     def stop_document_scan(self) -> None:
         if not self.document_scan_running:
             return
         self.document_scan_cancelled = True
+        self.parent_window.cancel_scan()
         self.parent_window.set_footer_message("Stopping document scan...")
         for button in self.document_scan_buttons.values():
             button.setEnabled(False)
@@ -1209,7 +1387,6 @@ class PartDetailsDialog(QDialog):
         self.document_scan_running = False
         self.document_scan_cancelled = False
         self.set_document_scan_buttons_stopping(False)
-        self.parent_window.scan_progress.setVisible(False)
         if isinstance(result, dict) and result.get("cancelled"):
             self.parent_window.set_footer_message("Document scan cancelled")
             return
@@ -1224,6 +1401,12 @@ class PartDetailsDialog(QDialog):
                 "Document Scan Error",
                 "\n".join(str(error) for error in result["errors"][:5]),
             )
+
+    def on_database_updated(self, result: object) -> None:
+        refreshed = self.parent_window.db.get_part_by_id(int(self.part["id"]))
+        if refreshed:
+            self.part = refreshed
+            self.refresh_document_sections()
 
     def reject(self) -> None:
         self.stop_document_scan()
@@ -1281,7 +1464,7 @@ class PartDetailsDialog(QDialog):
         open_button = QPushButton(button_label if path else "Not Found")
         open_button.setEnabled(bool(path))
         if path:
-            open_button.clicked.connect(lambda _, p=path: open_local_path(p))
+            open_button.clicked.connect(lambda _, p=path: self.parent_window.open_path_or_offer_update(p, self))
             open_button.setToolTip(path)
         layout.addWidget(open_button)
 
@@ -1326,7 +1509,9 @@ class PartDetailsDialog(QDialog):
             for file_path in sorted(grouped_files[group_name], key=lambda value: value.name.lower()):
                 action = QAction(file_path.name, group_menu)
                 action.setToolTip(str(file_path))
-                action.triggered.connect(lambda _, p=str(file_path): open_local_path(p))
+                action.triggered.connect(
+                    lambda _, p=str(file_path): self.parent_window.open_path_or_offer_update(p, self)
+                )
                 group_menu.addAction(action)
 
     def toggle_edit_mode(self) -> None:
@@ -1357,7 +1542,7 @@ class PartDetailsDialog(QDialog):
         button = QPushButton(label if path else "Not Found")
         button.setEnabled(bool(path))
         if path:
-            button.clicked.connect(lambda _, p=path: open_local_path(p))
+            button.clicked.connect(lambda _, p=path: self.parent_window.open_path_or_offer_update(p, self))
             button.setToolTip(path)
         layout.addWidget(button)
         layout.addStretch()

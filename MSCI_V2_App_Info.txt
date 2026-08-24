@@ -10,13 +10,13 @@ The app scans configured folder roots, indexes matching part folders into a loca
 Main Features
 -------------
 - Search and filter indexed parts from the main Parts tab.
-- Manually scan configured CAD folder roots from Settings > Data.
-- View part details, including current CAD/GD&T location and indexed related document paths.
+- Run a guarded two-phase Update Database action from the Parts page.
+- View part details, including current CAD/GD&T location, exact-IPN workbooks, and indexed related document paths.
 - Manually scan related documents for one part from the Part Details window.
-- Scan related documents for all indexed parts from Settings > Data.
-- Export the indexed database to Excel.
+- Scan configured CAD roots and then related documents in one cancellable workflow.
+- Export the filtered indexed database to Excel from the Parts page.
 - Reset the local indexed database with confirmation.
-- Configure CAD search roots, packaging instruction roots, and IPN setup folder roots.
+- Configure CAD search roots, packaging instruction roots, IPN setup folder roots, and Workbook Path.
 - Customize appearance settings such as colors, scale, and font size.
 
 Portability
@@ -44,4 +44,3 @@ MSCI V2 indexes file and folder paths only. It is intended to be read-only with 
 Recommended Launch Method
 -------------------------
 Use Launch_MSCI.bat or the installed Start Menu/Desktop shortcut created by the installer.
-

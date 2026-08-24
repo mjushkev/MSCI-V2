@@ -20,6 +20,7 @@ PART_COLUMNS = {
     "folder_path",
     "description",
     "packaging_instruction",
+    "workbook_path",
     "pfmea_path",
     "flow_path",
     "ipn_setup_sheet_path",
@@ -52,6 +53,7 @@ class DatabaseManager:
                     folder_path TEXT NOT NULL,
                     description TEXT,
                     packaging_instruction TEXT,
+                    workbook_path TEXT,
                     pfmea_path TEXT,
                     flow_path TEXT,
                     ipn_setup_sheet_path TEXT,
@@ -95,6 +97,7 @@ class DatabaseManager:
             self.conn.commit()
             for column, column_type in {
                 "packaging_instruction": "TEXT",
+                "workbook_path": "TEXT",
                 "pfmea_path": "TEXT",
                 "flow_path": "TEXT",
                 "ipn_setup_sheet_path": "TEXT",
@@ -103,6 +106,10 @@ class DatabaseManager:
             }.items():
                 self._add_column_if_missing("parts", column, column_type)
             self._add_column_if_missing("scan_history", "parts_deleted", "INTEGER DEFAULT 0")
+            current_version = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
+            if current_version < 1:
+                self.conn.execute("PRAGMA user_version = 1")
+                self.conn.commit()
 
     def _add_column_if_missing(self, table: str, column: str, column_type: str) -> None:
         with self.lock:
@@ -176,10 +183,10 @@ class DatabaseManager:
                 """
                 INSERT INTO parts (
                     customer, project, part_number, ipn, customer_pn, folder_path,
-                        description, packaging_instruction, pfmea_path, flow_path,
+                        description, packaging_instruction, workbook_path, pfmea_path, flow_path,
                         ipn_setup_sheet_path, ipn_setup_folder_path, is_manual, created_by, modified_by
                 )
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                     (
                         data["customer"],
@@ -190,6 +197,7 @@ class DatabaseManager:
                         data["folder_path"],
                         data["description"],
                         data["packaging_instruction"],
+                        data["workbook_path"],
                         data["pfmea_path"],
                         data["flow_path"],
                         data["ipn_setup_sheet_path"],
@@ -258,7 +266,13 @@ class DatabaseManager:
         with self.lock:
             return [row[0] for row in self.conn.execute(query, params).fetchall()]
 
-    def scan_directory(self, root_path: str, user: str = "System", progress_callback=None) -> dict[str, Any]:
+    def scan_directory(
+        self,
+        root_path: str,
+        user: str = "System",
+        progress_callback=None,
+        should_cancel=None,
+    ) -> dict[str, Any]:
         start_time = dt.datetime.now()
         parts_found = parts_added = parts_updated = parts_deleted = 0
         inaccessible_dirs = 0
@@ -267,11 +281,20 @@ class DatabaseManager:
         if not root_path_obj.is_dir():
             return {"error": f"Path is not a directory or cannot be reached: {root_path}"}
 
+        class DirectoryScanCancelled(Exception):
+            pass
+
+        def raise_if_cancelled() -> None:
+            if should_cancel and should_cancel():
+                raise DirectoryScanCancelled()
+
         def iter_child_dirs(path: str):
             nonlocal inaccessible_dirs
+            raise_if_cancelled()
             try:
                 with os.scandir(path) as entries:
                     for entry in entries:
+                        raise_if_cancelled()
                         try:
                             if entry.is_dir(follow_symlinks=False):
                                 yield entry
@@ -285,6 +308,7 @@ class DatabaseManager:
         def iter_current_folders(customer_root: str):
             stack = [customer_root]
             while stack:
+                raise_if_cancelled()
                 current_path = stack.pop()
                 for entry in iter_child_dirs(current_path):
                     if entry.name.lower() == "current":
@@ -295,11 +319,13 @@ class DatabaseManager:
         found_ids: set[int] = set()
         try:
             for customer_entry in iter_child_dirs(str(root_path_obj)):
+                raise_if_cancelled()
                 customer_path = Path(customer_entry.path)
                 customer_name = customer_entry.name
                 customer_parts_found = 0
 
                 for current_folder in iter_current_folders(customer_entry.path):
+                    raise_if_cancelled()
                     try:
                         parts_found += 1
                         customer_parts_found += 1
@@ -345,13 +371,23 @@ class DatabaseManager:
                                     found_ids.add(new_id)
 
                         if progress_callback:
-                            progress_callback(parts_found, parts_added, parts_updated)
+                            progress_callback(
+                                {
+                                    "found": parts_found,
+                                    "added": parts_added,
+                                    "updated": parts_updated,
+                                    "item": str(current_folder),
+                                }
+                            )
+                    except DirectoryScanCancelled:
+                        raise
                     except Exception:
                         logging.exception("Error processing folder %s", current_folder)
 
                 if not customer_parts_found:
                     logging.warning("No 'current' folders found in %s", customer_name)
 
+            raise_if_cancelled()
             if inaccessible_dirs == 0:
                 like_pattern = f"{root_path_obj}%"
                 with self.lock:
@@ -374,6 +410,16 @@ class DatabaseManager:
                     root_path,
                     inaccessible_dirs,
                 )
+        except DirectoryScanCancelled:
+            return {
+                "cancelled": True,
+                "parts_found": parts_found,
+                "parts_added": parts_added,
+                "parts_updated": parts_updated,
+                "parts_deleted": parts_deleted,
+                "inaccessible_dirs": inaccessible_dirs,
+                "prune_skipped": True,
+            }
         except Exception as exc:
             logging.exception("Error during directory scan")
             return {"error": f"Scan failed: {exc}"}

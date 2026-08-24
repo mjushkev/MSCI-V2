@@ -26,6 +26,7 @@ class AppConfig:
     scan_paths: list[str] = field(default_factory=list)
     packaging_instructions_path: str = ""
     ipn_setup_folder_roots: list[str] = field(default_factory=list)
+    workbook_path: str = ""
     app_scale: float = 1.15
     font_family: str = "Segoe UI"
     font_size: int = 12

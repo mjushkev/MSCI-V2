@@ -18,6 +18,7 @@ EXPORT_COLUMNS = [
     ("customer_pn", "Customer PN"),
     ("folder_path", "Folder Path"),
     ("packaging_instruction", "Packaging Instruction"),
+    ("workbook_path", "Workbook Path"),
     ("pfmea_path", "PFMEA Path"),
     ("flow_path", "Process Flow Path"),
     ("ipn_setup_sheet_path", "IPN Setup Sheet"),
