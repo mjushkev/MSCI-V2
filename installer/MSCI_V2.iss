@@ -1,6 +1,6 @@
 #define MyAppName "MSCI V2"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.1"
+  #define MyAppVersion "2.0.2"
 #endif
 #define MyAppPublisher "mjushkev"
 #define MyAppURL "https://github.com/mjushkev/MSCI-V2"

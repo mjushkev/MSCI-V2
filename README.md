@@ -193,10 +193,10 @@ winget install --id JRSoftware.InnoSetup --exact --scope user
 .\installer\build_installer.ps1
 ```
 
-The build script installs its pinned PyInstaller dependency into the ignored `.build-tools` directory. The resulting installer is written to `dist\installer\MSCI_V2_Setup_2.0.1.exe`. Pass a four-part or three-part version when needed:
+The build script installs its pinned PyInstaller dependency into the ignored `.build-tools` directory. The resulting installer is written to `dist\installer\MSCI_V2_Setup_2.0.2.exe`. Pass a four-part or three-part version when needed:
 
 ```powershell
-.\installer\build_installer.ps1 -Version 2.0.1
+.\installer\build_installer.ps1 -Version 2.0.2
 ```
 
 The installer seeds a fresh installation with the approved `M:` drive search paths and the validated database supplied at build time. Both files use install-if-missing rules: upgrades never overwrite an existing `config.json` or database, and uninstall preserves config, database, and logs.

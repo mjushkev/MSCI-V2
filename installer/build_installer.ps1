@@ -1,6 +1,6 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$|^\d+\.\d+\.\d+$')]
-    [string]$Version = "2.0.1",
+    [string]$Version = "2.0.2",
     [string]$DatabasePath = ""
 )
 

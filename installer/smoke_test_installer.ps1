@@ -10,7 +10,7 @@ $installDir = Join-Path $smokeRoot "MSCI V2"
 $logPath = Join-Path $smokeRoot "install.log"
 
 if (-not $InstallerPath) {
-    $InstallerPath = Join-Path $projectRoot "dist\installer\MSCI_V2_Setup_2.0.1.exe"
+    $InstallerPath = Join-Path $projectRoot "dist\installer\MSCI_V2_Setup_2.0.2.exe"
 }
 $InstallerPath = (Resolve-Path -LiteralPath $InstallerPath).Path
 
@@ -96,8 +96,11 @@ try {
     }
 
     $installedConfig = Get-Content -LiteralPath $configPath -Raw | ConvertFrom-Json
-    if ($installedConfig.scan_paths[0] -ne
-        "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Current Release Math and GD&T" -or
+    if ($installedConfig.scan_paths.Count -ne 2 -or
+        $installedConfig.scan_paths[0] -ne
+        "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Current Release Math and GD&T/OEM" -or
+        $installedConfig.scan_paths[1] -ne
+        "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Current Release Math and GD&T/TIER 2" -or
         $installedConfig.packaging_instructions_path -ne
         "M:/LeanMfg/ME Packaging/Packaging Instructions" -or
         $installedConfig.ipn_setup_folder_roots[0] -ne

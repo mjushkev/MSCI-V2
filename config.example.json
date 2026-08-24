@@ -1,7 +1,8 @@
 {
   "database_relative_path": "data/msci_index.db",
   "scan_paths": [
-    "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Current Release Math and GD&T"
+    "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Current Release Math and GD&T/OEM",
+    "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Current Release Math and GD&T/TIER 2"
   ],
   "packaging_instructions_path": "M:/LeanMfg/ME Packaging/Packaging Instructions",
   "ipn_setup_folder_roots": [
