@@ -10,6 +10,20 @@ from app.paths import app_path
 
 CONFIG_PATH = app_path("config.json")
 
+DEFAULT_CAD_SEARCH_ROOT = (
+    "M:/02. Business Development & Engineering/02. 3. Engineering/"
+    "Public/Current Release Math and GD&T"
+)
+DEFAULT_PACKAGING_ROOT = "M:/LeanMfg/ME Packaging/Packaging Instructions"
+DEFAULT_IPN_SETUP_ROOT = (
+    "M:/02. Business Development & Engineering/02. 3. Engineering/"
+    "Public/Eng Common/Maple IPN Setup Sheets"
+)
+DEFAULT_WORKBOOK_ROOT = (
+    "M:/02. Business Development & Engineering/02. 3. Engineering/Public/"
+    "Manufacturing Process Audit IATF fixes/Maple/WIP (Master Workbooks)"
+)
+
 
 @dataclass
 class Theme:
@@ -23,10 +37,10 @@ class Theme:
 @dataclass
 class AppConfig:
     database_relative_path: str = "data/msci_index.db"
-    scan_paths: list[str] = field(default_factory=list)
-    packaging_instructions_path: str = ""
-    ipn_setup_folder_roots: list[str] = field(default_factory=list)
-    workbook_path: str = ""
+    scan_paths: list[str] = field(default_factory=lambda: [DEFAULT_CAD_SEARCH_ROOT])
+    packaging_instructions_path: str = DEFAULT_PACKAGING_ROOT
+    ipn_setup_folder_roots: list[str] = field(default_factory=lambda: [DEFAULT_IPN_SETUP_ROOT])
+    workbook_path: str = DEFAULT_WORKBOOK_ROOT
     app_scale: float = 1.15
     font_family: str = "Segoe UI"
     font_size: int = 12

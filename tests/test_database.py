@@ -3,6 +3,7 @@ from __future__ import annotations
 import sqlite3
 import tempfile
 import unittest
+import datetime as dt
 from pathlib import Path
 
 from app.database.connection import DatabaseManager
@@ -70,7 +71,36 @@ class DatabaseMigrationTests(unittest.TestCase):
                 self.assertEqual(part["pfmea_path"], "C:/Docs/pfmea.xlsx")
                 self.assertEqual(part["flow_path"], "C:/Docs/flow.xlsx")
                 self.assertEqual(part["ipn_setup_sheet_path"], "C:/Setup/setup.xlsx")
-                self.assertEqual(database.conn.execute("PRAGMA user_version").fetchone()[0], 1)
+                self.assertEqual(database.conn.execute("PRAGMA user_version").fetchone()[0], 2)
+            finally:
+                database.close()
+
+    def test_database_update_timestamp_can_be_recorded_and_cleared(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = DatabaseManager(Path(temp_dir) / "test.db")
+            completed_at = dt.datetime(2026, 8, 10, 9, 30).astimezone()
+            try:
+                self.assertIsNone(database.get_last_database_update())
+                database.record_database_update(completed_at)
+                self.assertEqual(database.get_last_database_update(), completed_at)
+                database.reset_index()
+                self.assertIsNone(database.get_last_database_update())
+            finally:
+                database.close()
+
+    def test_scan_history_is_used_for_seed_database_update_date(self) -> None:
+        with tempfile.TemporaryDirectory() as temp_dir:
+            database = DatabaseManager(Path(temp_dir) / "test.db")
+            try:
+                database.conn.execute(
+                    "INSERT INTO scan_history (scan_path, timestamp) VALUES (?, ?)",
+                    ("M:/CAD", "2026-08-24 13:45:50"),
+                )
+                database.conn.commit()
+                self.assertEqual(
+                    database.get_last_database_update(),
+                    dt.datetime(2026, 8, 24, 13, 45, 50),
+                )
             finally:
                 database.close()
 

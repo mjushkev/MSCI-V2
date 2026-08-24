@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import datetime as dt
 import json
 import logging
 from pathlib import Path
@@ -96,6 +97,7 @@ class MainWindow(QMainWindow):
         self.apply_theme()
         self.refresh_filters()
         self.refresh_parts(autofit=True)
+        self.refresh_database_update_status()
 
     def _build_actions(self) -> None:
         self.menuBar().hide()
@@ -129,13 +131,27 @@ class MainWindow(QMainWindow):
         logo.setFixedSize(260, 72)
         header.addWidget(logo)
         header.addStretch()
+        update_actions = QVBoxLayout()
+        update_actions.setSpacing(3)
+        self.last_database_update_label = QLabel()
+        self.last_database_update_label.setObjectName("updateRecency")
+        self.last_database_update_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        self.database_update_reminder_label = QLabel()
+        self.database_update_reminder_label.setObjectName("updateReminder")
+        self.database_update_reminder_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        update_actions.addWidget(self.last_database_update_label)
+        update_actions.addWidget(self.database_update_reminder_label)
+        update_button_row = QHBoxLayout()
+        update_button_row.setSpacing(8)
         self.update_database_button = QPushButton("Update Database")
         self.update_database_button.setProperty("variant", "primary")
         self.update_database_button.clicked.connect(self.update_database)
         self.parts_export_button = QPushButton("Export to Excel")
         self.parts_export_button.clicked.connect(self.export_database)
-        header.addWidget(self.update_database_button, 0, Qt.AlignTop)
-        header.addWidget(self.parts_export_button, 0, Qt.AlignTop)
+        update_button_row.addWidget(self.update_database_button)
+        update_button_row.addWidget(self.parts_export_button)
+        update_actions.addLayout(update_button_row)
+        header.addLayout(update_actions)
         layout.addLayout(header)
 
         self.scan_panel = QGroupBox("Database Update")
@@ -568,6 +584,15 @@ class MainWindow(QMainWindow):
             QLabel#footerCredit {{
                 color: #8a8a8a;
             }}
+            QLabel#updateRecency {{
+                color: {footer_text};
+                font-size: 9pt;
+            }}
+            QLabel#updateReminder {{
+                color: {theme.primary};
+                font-size: 9pt;
+                font-weight: 600;
+            }}
             QMenuBar, QMenu {{ background: {theme.panel}; color: {theme.accent}; }}
             QMenuBar::item:selected, QMenu::item:selected {{ background: {theme.primary}; }}
             a {{ color: #4aa3ff; }}
@@ -784,6 +809,25 @@ class MainWindow(QMainWindow):
             label="Scanning configured folders",
         )
 
+    def refresh_database_update_status(self, today: dt.date | None = None) -> None:
+        last_update = self.db.get_last_database_update()
+        if last_update is None:
+            self.last_database_update_label.setText("Last database update: Never")
+            self.database_update_reminder_label.setText("Press Update Database to build the index.")
+            self.database_update_reminder_label.setVisible(True)
+            return
+
+        update_date = last_update.date()
+        self.last_database_update_label.setText(
+            f"Last database update: {update_date.strftime('%b %d, %Y')}"
+        )
+        age_days = ((today or dt.date.today()) - update_date).days
+        reminder_due = age_days >= 14
+        self.database_update_reminder_label.setText(
+            "Update recommended — press Update Database." if reminder_due else ""
+        )
+        self.database_update_reminder_label.setVisible(reminder_due)
+
     def open_path_or_offer_update(self, path: str | None, parent: QWidget | None = None) -> bool:
         target = parent or self
         if path and open_local_path(path):
@@ -864,6 +908,10 @@ class MainWindow(QMainWindow):
         self.update_database_button.setEnabled(True)
         self.parts_export_button.setEnabled(True)
         self.tabs.setTabEnabled(1, True)
+        self.scan_panel.setVisible(False)
+        self.scan_phase_label.setText("Ready")
+        self.scan_item_label.clear()
+        self.overall_scan_progress.setValue(0)
         self.scan_state_changed.emit(False)
 
     def cancel_scan(self) -> None:
@@ -913,6 +961,9 @@ class MainWindow(QMainWindow):
         self._finish_scan_session()
 
     def on_database_update_finished(self, result: Any, show_message: bool = False) -> None:
+        if not (isinstance(result, dict) and result.get("cancelled")):
+            self.db.record_database_update()
+        self.refresh_database_update_status()
         self.refresh_filters()
         self.refresh_parts(autofit=True)
         self.database_updated.emit(result)
@@ -1008,6 +1059,7 @@ class MainWindow(QMainWindow):
         if answer != QMessageBox.Yes:
             return
         self.db.reset_index()
+        self.refresh_database_update_status()
         self.refresh_filters()
         self.refresh_parts()
         QMessageBox.information(self, "Database Reset", "The local indexed database has been reset.")

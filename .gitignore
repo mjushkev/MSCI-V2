@@ -30,5 +30,6 @@ exports/
 dist/
 build/
 .build-tools/
+installer/assets/*.db
 *.tmp
 ~$*

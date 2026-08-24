@@ -10,7 +10,7 @@ The application is written in Python with PySide6, stores its local index in SQL
 
 ![Parts page with Update Database and Export to Excel](docs/screenshots/parts-page.png)
 
-The Parts page is the operational home of the application. Users can search by part number, full IPN, or customer part number and narrow results by customer and project. `Update Database` and `Export to Excel` are available in the top-right action area.
+The Parts page is the operational home of the application. Users can search by part number, full IPN, or customer part number and narrow results by customer and project. `Update Database` and `Export to Excel` are available in the top-right action area. A compact note shows the date of the last completed update and displays an update reminder when the index is 14 days old.
 
 ### Two-phase database update
 
@@ -21,7 +21,7 @@ Database updates run sequentially:
 1. Scan configured CAD roots.
 2. Scan and associate related documents.
 
-The progress panel reports the current phase, overall percentage, current item, status, cancellation, warnings, and final outcome. A scan-session guard prevents overlapping scans and disables conflicting settings/export actions while work is active.
+The progress panel reports the current phase, overall percentage, current item, status, cancellation, warnings, and final outcome. A scan-session guard prevents overlapping scans and disables conflicting settings/export actions while work is active. When the worker finishes, the progress panel resets and hides so the normal Parts actions are restored.
 
 ### Exact-IPN workbooks with process-document fallback
 
@@ -43,6 +43,7 @@ Settings contains configuration and appearance controls. Reset Database remains 
 - Associate Packaging Instructions, exact-IPN workbooks, PFMEA, Process Flow, and IPN Setup documents.
 - Open associated files and folders with an update prompt when a saved path is unavailable.
 - Run one guarded, cancellable, two-phase database update.
+- Show the last database-update date and recommend a refresh once it is 14 days old.
 - Export the current filtered result set to a formatted Excel workbook.
 - Add and edit manual part records without allowing normal scans to prune them.
 - Customize dark/light appearance, colors, and font size.
@@ -192,13 +193,19 @@ winget install --id JRSoftware.InnoSetup --exact --scope user
 .\installer\build_installer.ps1
 ```
 
-The build script installs its pinned PyInstaller dependency into the ignored `.build-tools` directory. The resulting installer is written to `dist\installer\MSCI_V2_Setup_2.0.0.exe`. Pass a four-part or three-part version when needed:
+The build script installs its pinned PyInstaller dependency into the ignored `.build-tools` directory. The resulting installer is written to `dist\installer\MSCI_V2_Setup_2.0.1.exe`. Pass a four-part or three-part version when needed:
 
 ```powershell
 .\installer\build_installer.ps1 -Version 2.0.1
 ```
 
-The installer intentionally omits the live `config.json`, database, and logs. First launch creates fresh per-user data, while an upgrade preserves data already present in the installation directory.
+The installer seeds a fresh installation with the approved `M:` drive search paths and the validated database supplied at build time. Both files use install-if-missing rules: upgrades never overwrite an existing `config.json` or database, and uninstall preserves config, database, and logs.
+
+The seed database is intentionally ignored by Git. Place it at `installer\assets\msci_index.db`, or provide another path while building:
+
+```powershell
+.\installer\build_installer.ps1 -DatabasePath "C:\path\to\msci_index.db"
+```
 
 Run the isolated installer lifecycle smoke test with:
 

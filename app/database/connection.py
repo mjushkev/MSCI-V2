@@ -86,6 +86,10 @@ class DatabaseManager:
                     old_values TEXT,
                     new_values TEXT
                 );
+                CREATE TABLE IF NOT EXISTS app_metadata (
+                    key TEXT PRIMARY KEY,
+                    value TEXT NOT NULL
+                );
                 CREATE INDEX IF NOT EXISTS idx_parts_customer ON parts(customer);
                 CREATE INDEX IF NOT EXISTS idx_parts_project ON parts(project);
                 CREATE INDEX IF NOT EXISTS idx_parts_part_number ON parts(part_number);
@@ -107,9 +111,40 @@ class DatabaseManager:
                 self._add_column_if_missing("parts", column, column_type)
             self._add_column_if_missing("scan_history", "parts_deleted", "INTEGER DEFAULT 0")
             current_version = int(self.conn.execute("PRAGMA user_version").fetchone()[0])
-            if current_version < 1:
-                self.conn.execute("PRAGMA user_version = 1")
+            if current_version < 2:
+                self.conn.execute("PRAGMA user_version = 2")
                 self.conn.commit()
+
+    def get_last_database_update(self) -> dt.datetime | None:
+        with self.lock:
+            row = self.conn.execute(
+                "SELECT value FROM app_metadata WHERE key = 'last_database_update'"
+            ).fetchone()
+            value = row[0] if row else None
+            if not value:
+                history = self.conn.execute("SELECT MAX(timestamp) FROM scan_history").fetchone()
+                value = history[0] if history else None
+        if not value:
+            return None
+        try:
+            return dt.datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+        except ValueError:
+            logging.warning("Ignoring invalid last database update timestamp: %s", value)
+            return None
+
+    def record_database_update(self, when: dt.datetime | None = None) -> dt.datetime:
+        completed_at = when or dt.datetime.now().astimezone()
+        value = completed_at.isoformat(timespec="seconds")
+        with self.lock:
+            self.conn.execute(
+                """
+                INSERT INTO app_metadata (key, value) VALUES ('last_database_update', ?)
+                ON CONFLICT(key) DO UPDATE SET value = excluded.value
+                """,
+                (value,),
+            )
+            self.conn.commit()
+        return completed_at
 
     def _add_column_if_missing(self, table: str, column: str, column_type: str) -> None:
         with self.lock:
@@ -481,6 +516,7 @@ class DatabaseManager:
         with self.lock:
             self.conn.execute("DELETE FROM parts")
             self.conn.execute("DELETE FROM scan_history")
+            self.conn.execute("DELETE FROM app_metadata WHERE key = 'last_database_update'")
             self.conn.commit()
 
     def close(self) -> None:

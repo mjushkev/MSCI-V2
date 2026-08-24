@@ -3,6 +3,7 @@ from __future__ import annotations
 import os
 import tempfile
 import unittest
+import datetime as dt
 from pathlib import Path
 from unittest.mock import Mock, patch
 
@@ -95,6 +96,38 @@ class WorkbookDetailsTests(unittest.TestCase):
         export_right = self.window.parts_export_button.mapTo(self.window, self.window.parts_export_button.rect().bottomRight()).x()
 
         self.assertLessEqual(export_right, self.window.width())
+
+    def test_update_reminder_appears_when_last_update_is_fourteen_days_old(self) -> None:
+        today = dt.date(2026, 8, 24)
+        self.database.record_database_update(dt.datetime(2026, 8, 10, 12, 0))
+
+        self.window.refresh_database_update_status(today=today)
+
+        self.assertEqual(
+            self.window.last_database_update_label.text(),
+            "Last database update: Aug 10, 2026",
+        )
+        self.assertFalse(self.window.database_update_reminder_label.isHidden())
+        self.assertIn("press Update Database", self.window.database_update_reminder_label.text())
+
+    def test_recent_update_hides_reminder(self) -> None:
+        today = dt.date(2026, 8, 24)
+        self.database.record_database_update(dt.datetime(2026, 8, 11, 12, 0))
+
+        self.window.refresh_database_update_status(today=today)
+
+        self.assertTrue(self.window.database_update_reminder_label.isHidden())
+
+    def test_finished_scan_hides_progress_panel_and_restores_actions(self) -> None:
+        self.window.scan_panel.setVisible(True)
+        self.window.update_database_button.setEnabled(False)
+        self.window.parts_export_button.setEnabled(False)
+
+        self.window._finish_scan_session()
+
+        self.assertTrue(self.window.scan_panel.isHidden())
+        self.assertTrue(self.window.update_database_button.isEnabled())
+        self.assertTrue(self.window.parts_export_button.isEnabled())
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 #define MyAppName "MSCI V2"
 #ifndef MyAppVersion
-  #define MyAppVersion "2.0.0"
+  #define MyAppVersion "2.0.1"
 #endif
 #define MyAppPublisher "mjushkev"
 #define MyAppURL "https://github.com/mjushkev/MSCI-V2"
@@ -49,14 +49,16 @@ Name: "desktopicon"; Description: "Create a &desktop shortcut"; GroupDescription
 [Files]
 Source: "..\build\pyinstaller-dist\MSCI_V2\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\config.example.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\config.example.json"; DestDir: "{app}"; DestName: "config.json"; Flags: onlyifdoesntexist uninsneveruninstall
+Source: "..\build\installer-assets\msci_index.db"; DestDir: "{app}\data"; DestName: "msci_index.db"; Flags: onlyifdoesntexist uninsneveruninstall
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\MSCI_V2_App_Info.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\requirements.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\docs\screenshots\*"; DestDir: "{app}\docs\screenshots"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Dirs]
-Name: "{app}\data"
-Name: "{app}\logs"
+Name: "{app}\data"; Flags: uninsneveruninstall
+Name: "{app}\logs"; Flags: uninsneveruninstall
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; WorkingDir: "{app}"; IconFilename: "{app}\{#MyAppExeName}"; Comment: "CAD and manufacturing document index"

@@ -1,11 +1,16 @@
 param(
     [ValidatePattern('^\d+\.\d+\.\d+\.\d+$|^\d+\.\d+\.\d+$')]
-    [string]$Version = "2.0.0"
+    [string]$Version = "2.0.1",
+    [string]$DatabasePath = ""
 )
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
 $definitionPath = Join-Path $PSScriptRoot "MSCI_V2.iss"
+if (-not $DatabasePath) {
+    $DatabasePath = Join-Path $PSScriptRoot "assets\msci_index.db"
+}
+$DatabasePath = (Resolve-Path -LiteralPath $DatabasePath).Path
 $requiredPaths = @(
     (Join-Path $projectRoot "run.py"),
     (Join-Path $projectRoot "app\resources\msci_icon.ico"),
@@ -19,6 +24,16 @@ foreach ($requiredPath in $requiredPaths) {
         throw "Required installer input is missing: $requiredPath"
     }
 }
+
+$assetDirectory = Join-Path $projectRoot "build\installer-assets"
+New-Item -ItemType Directory -Path $assetDirectory -Force | Out-Null
+$stagedDatabase = Join-Path $assetDirectory "msci_index.db"
+& (Join-Path $projectRoot "vendor\python\python.exe") `
+    (Join-Path $PSScriptRoot "validate_seed_database.py") $DatabasePath
+if ($LASTEXITCODE -ne 0) {
+    throw "The seed database failed validation."
+}
+Copy-Item -LiteralPath $DatabasePath -Destination $stagedDatabase -Force
 
 $buildTools = Join-Path $projectRoot ".build-tools"
 $python = Join-Path $projectRoot "vendor\python\python.exe"

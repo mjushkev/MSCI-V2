@@ -4,6 +4,7 @@ import json
 import os
 import sys
 import tempfile
+import datetime as dt
 from pathlib import Path
 
 
@@ -53,14 +54,11 @@ def main() -> int:
 
         config = AppConfig(
             database_relative_path=str(temp_dir / "demo.db"),
-            scan_paths=["X:/Engineering/CAD"],
-            packaging_instructions_path="X:/Engineering/Packaging Instructions",
-            ipn_setup_folder_roots=["X:/Engineering/IPN Setup"],
-            workbook_path="X:/Engineering/Workbooks",
             window_width=1450,
             window_height=900,
         )
         database = DatabaseManager(config.database_path)
+        database.record_database_update(dt.datetime(2026, 8, 24, 9, 30))
         sample_parts = [
             {
                 "customer": "Northstar Automotive",
@@ -102,6 +100,7 @@ def main() -> int:
         window.resize(1450, 900)
         window.show()
         window.refresh_parts(autofit=True)
+        window.refresh_database_update_status(today=dt.date(2026, 8, 24))
         capture(window, output_dir / "parts-page.png")
 
         window.scan_panel.setVisible(True)

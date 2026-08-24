@@ -35,7 +35,7 @@ config.json
 
 Installer Notes
 ---------------
-The Inno Setup package installs under the current user's Local AppData Programs folder and uses PrivilegesRequired=lowest, so it does not request administrator elevation. Live database, config, and log files are excluded from the package; fresh files are created on first launch and existing files are preserved during upgrades.
+The Inno Setup package installs under the current user's Local AppData Programs folder and uses PrivilegesRequired=lowest, so it does not request administrator elevation. It includes the approved preconfigured paths and seed database on a fresh installation. Existing config, database, and log files are never overwritten during upgrades and are preserved during uninstall.
 
 Safety Notes
 ------------

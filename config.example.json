@@ -1,13 +1,13 @@
 {
   "database_relative_path": "data/msci_index.db",
   "scan_paths": [
-    "X:/Engineering/CAD"
+    "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Current Release Math and GD&T"
   ],
-  "packaging_instructions_path": "X:/Engineering/Packaging Instructions",
+  "packaging_instructions_path": "M:/LeanMfg/ME Packaging/Packaging Instructions",
   "ipn_setup_folder_roots": [
-    "X:/Engineering/IPN Setup"
+    "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Eng Common/Maple IPN Setup Sheets"
   ],
-  "workbook_path": "X:/Engineering/Workbooks",
+  "workbook_path": "M:/02. Business Development & Engineering/02. 3. Engineering/Public/Manufacturing Process Audit IATF fixes/Maple/WIP (Master Workbooks)",
   "app_scale": 1.15,
   "font_family": "Segoe UI",
   "font_size": 12,
