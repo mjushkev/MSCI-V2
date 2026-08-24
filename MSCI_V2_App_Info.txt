@@ -35,7 +35,7 @@ config.json
 
 Installer Notes
 ---------------
-When compiling the installer, include the populated database and config file if users should receive a preloaded app. For updates or reinstalls, use installer rules that do not overwrite an existing user database or config unless a clean reset is intended.
+The Inno Setup package installs under the current user's Local AppData Programs folder and uses PrivilegesRequired=lowest, so it does not request administrator elevation. Live database, config, and log files are excluded from the package; fresh files are created on first launch and existing files are preserved during upgrades.
 
 Safety Notes
 ------------

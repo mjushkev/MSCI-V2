@@ -27,5 +27,8 @@ venv/
 
 # User exports and temporary files
 exports/
+dist/
+build/
+.build-tools/
 *.tmp
 ~$*

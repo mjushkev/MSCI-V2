@@ -181,6 +181,31 @@ Copy-Item config.example.json config.json
 python run.py
 ```
 
+## Building the Windows installer
+
+The build first compiles a standalone `MSCI_V2.exe` with PyInstaller, then wraps it in a per-user Inno Setup package. The installer does not request administrator privileges: it installs to `%LOCALAPPDATA%\Programs\MSCI V2`, uses per-user Start Menu/Desktop shortcuts, and does not write to protected system locations.
+
+Install Inno Setup 6 for the current user, then build from the repository root:
+
+```powershell
+winget install --id JRSoftware.InnoSetup --exact --scope user
+.\installer\build_installer.ps1
+```
+
+The build script installs its pinned PyInstaller dependency into the ignored `.build-tools` directory. The resulting installer is written to `dist\installer\MSCI_V2_Setup_2.0.0.exe`. Pass a four-part or three-part version when needed:
+
+```powershell
+.\installer\build_installer.ps1 -Version 2.0.1
+```
+
+The installer intentionally omits the live `config.json`, database, and logs. First launch creates fresh per-user data, while an upgrade preserves data already present in the installation directory.
+
+Run the isolated installer lifecycle smoke test with:
+
+```powershell
+.\installer\smoke_test_installer.ps1
+```
+
 ## Tests
 
 The test suite uses Python's standard `unittest` framework and temporary databases/directories.
