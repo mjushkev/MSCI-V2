@@ -23,11 +23,11 @@ Database updates run sequentially:
 
 The progress panel reports the current phase, overall percentage, current item, status, cancellation, warnings, and final outcome. A scan-session guard prevents overlapping scans and disables conflicting settings/export actions while work is active. When the worker finishes, the progress panel resets and hides so the normal Parts actions are restored.
 
-### Exact-IPN workbooks with process-document fallback
+### Workbook-aware process-document fallback
 
-![Part Details showing an associated workbook](docs/screenshots/part-details-workbook.png)
+![Part Details showing PFMEA and Process Flow fallback actions](docs/screenshots/part-details-workbook.png)
 
-When an exact workbook match is accessible, Part Details displays `Open Workbook` and hides the PFMEA/Process Flow section. PFMEA and Process Flow are still indexed in the background so they are immediately available as fallbacks if the workbook disappears or becomes inaccessible.
+When an exact workbook match is accessible, Part Details displays `Open Workbook` and hides the PFMEA/Process Flow section. The screenshot shows the fallback state: when no accessible workbook exists, the indexed PFMEA and Process Flow actions remain available.
 
 ### Configurable Workbook Path
 
