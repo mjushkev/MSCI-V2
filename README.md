@@ -1,5 +1,7 @@
 # MSCI V2
 
+THIS WAS CREATED FOR USE DURING MY CO-OP TERM AT MAGNA INTERNATIONAL. THIS REPO SERVES NO PURPOSE OTHER THAN A PROJECT SHOWCASE.
+
 MSCI V2 is a portable Windows desktop application for indexing CAD part folders and locating related manufacturing documents. It gives engineering users a fast, searchable view of parts spread across local and network drives without modifying the source files.
 
 The application is written in Python with PySide6, stores its local index in SQLite, and exports filtered results with openpyxl.
